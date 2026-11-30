@@ -261,7 +261,7 @@ answer = await mcp_agent("Mon examen était le mardi 3 novembre 2026 et le règl
 **Strategy and memory, in five lines:**
 
 1. **Control: ReAct**, one reasoning model (gpt-oss-120b, low effort) choosing the next tool at each step, at most 8 steps; simple questions stay on the Generative AI workflow (S1). No plan-and-execute: our requests have one to three parts, and in the course lab it cost 2.5 times the tokens of ReAct (13 361 against 5 258) and lost one part of three.
-2. **Reflection only with a signal in code:** before the final answer, the checks of S2 (a delay stated without a `deadline` call, a date neither the user nor a tool gave, an id `search_texts` did not return) send the answer back once. No self-critique: in the lab, the critic's score went up (7 to 8) while the checks in code went down (4/4 to 3/4).
+2. **Reflection only with a signal in code:** before the final answer, the checks of S2 (a delay stated without a `deadline` call, a date neither the user nor a tool gave) send the answer back once. The ids cited in the answer do not send it back (only those of an email draft are refused); in Open WebUI, an id no search returned is flagged under the answer. No self-critique: in the lab, the critic's score went up (7 to 8) while the checks in code went down (4/4 to 3/4).
 3. **Short-term memory:** the last 4 messages of the conversation (as in the Generative AI app, personal data masked) and the tool results of the current run; nothing is kept after the conversation unless rule 4 applies.
 4. **Long-term memory:** five facts of the student's situation that change the answer (age, contract year, school year, international student, contract start), saved only when the user writes them, kept until 31 August (end of the academic year), one file per user, deleted on request (`forget`). Never a name, an id, free text, or anything read in a tool result.
 5. **Loading:** at the start of each conversation the host writes the saved facts into the system prompt (`memory.context`) instead of waiting for the model to call `recall`, and the answer says which facts it used, so the user can correct them.
@@ -497,7 +497,7 @@ Full checklist: `docs/launch_checklist.md`.
 | Agent goal | Act on the student's situation: today's date and deadlines, a question back when the request is vague, the situation remembered, a draft email to HR or the school that the user approves |
 | Read tools | `search_texts` (our RAG), `deadline`, `recall` |
 | Write tools | `send_email` (a draft, sent only after approval), `remember`, `forget` (the user's own memory file) |
-| How we check success | The five questions below with their expected outcome, checked in code and by reading (`eval/agent_s5_check.py`, `eval/agent_s6_check.py`); citations only from ids returned by `search_texts` |
+| How we check success | The five questions below with their expected outcome, checked in code and by reading (`eval/agent_s5_check.py`, `eval/agent_s6_check.py`); the instructions ask to cite only ids returned by `search_texts` (refused in code for an email draft; only flagged under the answer, in Open WebUI) |
 | Autonomy level | 3 · agent loop, one agent (simple questions could stay on the workflow, S1) |
 | Control strategy | ReAct, with checks in code before the final answer (S4) |
 | Reasoning effort | low (config.yaml) |

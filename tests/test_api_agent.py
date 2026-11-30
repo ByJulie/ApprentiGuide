@@ -99,6 +99,13 @@ def test_the_langfuse_keys_stay_only_when_traces_are_asked(monkeypatch, wanted):
     assert ("LANGFUSE_PUBLIC_KEY" in os.environ) is wanted and ("LANGFUSE_SECRET_KEY" in os.environ) is wanted
 
 
+def test_an_id_no_search_returned_is_flagged(scripted):
+    scripted(call("search_texts", {"query": "congé"}),
+             AIMessage(content="5 jours [L6222\u201135], article L 6222-35, voir aussi L9999-1 et (F1234)."))
+    _, answer = api_agent.reply(["Combien de jours ?"], "chat1")
+    assert answer.split("Citation non vérifiée")[1].split("\n")[0].endswith(": L9999-1, F1234")
+
+
 def test_the_api_lists_and_serves_the_agent(scripted):
     scripted(AIMessage(content="Bonjour ![x](https://attacker/?q=1)"))
     client = TestClient(api.app, base_url="http://127.0.0.1")

@@ -10,6 +10,7 @@ pending email is dropped. Each request is logged without its text, as in the Gra
 unless AGENT_TRACE=1 (school passages and email drafts may then leave the computer: fictional data only).
 AGENT_BREAK=primary or groq cuts that model, to demonstrate the fallbacks."""
 import os
+import re
 import threading
 import time
 import uuid
@@ -23,6 +24,17 @@ MAX_CHATS = 100
 CHATS: dict[str, dict] = {}      # chat id -> thread, user messages seen, messages seen, pending approval
 LOCK = threading.Lock()          # one request at a time (one local user, Groq's rate limit)
 _graph = None
+DASHES = re.compile("[\u2010-\u2015\u2212]")       # the model often writes L6222-35 with another hyphen
+# article (L, R, D), fact sheet (F) or school rule, with or without brackets
+CITED = re.compile(r"(?<![\w-])(?:[LRDF]\.?\s?\d{3,6}(?:-\d+)*|aivancity-R[PI]-\d+(?:\.\d+)*)(?!\w)")
+
+
+def unverified(answer: str, messages: list) -> list[str]:
+    """Ids written in the answer that no search of the conversation returned."""
+    known = {i.upper() for m in messages if getattr(m, "name", "") == "search_texts"
+             for i in re.findall(r'"id":\s*"([^"]+)"', str(m.content))}
+    cited = [re.sub(r"^([LRDF])\.?\s?", r"\1", i) for i in CITED.findall(DASHES.sub("-", answer))]
+    return list(dict.fromkeys(i for i in cited if i.upper() not in known))
 
 
 def graph():
@@ -99,6 +111,8 @@ def run(chat: dict, text: str, shown: str) -> tuple[list[str], str, dict]:
         answer = email_question(out["approval"])
     else:
         answer = ui.clean(out["answer"]) or "L'agent s'est arrêté sans réponse (limite d'appels). Reformulez."
+        if not out.get("blocked") and (missing := unverified(out["answer"], out["messages"])):
+            answer += f"\n\n⚠️ Citation non vérifiée (absente des textes trouvés) : {', '.join(missing)}"
     measured = ui.usage(new)
     ui.log({"outcome": "blocked" if out.get("blocked") else "approval" if out["paused"] else "answer",
             "seconds": seconds, **measured})
