@@ -6,7 +6,8 @@ then add http://localhost:8001/v1 (or http://host.docker.internal:8001/v1 from D
 connection in Open WebUI: the model "apprentiguide" appears in the list.
 
 Each request runs the same pipeline as eval.py and ui.py. Follow-up questions are made complete from the
-conversation first. Nothing is stored: the conversation lives in the chat interface only.
+conversation first. Nothing is stored for the model "apprentiguide": the conversation lives in the chat interface
+only. The model "apprentiguide-agent" keeps its state, memory, outbox and log on this computer (app/api_agent.py).
 """
 import json
 import re
@@ -23,6 +24,7 @@ import pipeline
 from pipeline import display_heading, display_name, source_link
 
 MODEL_ID = "apprentiguide"
+AGENT_ID = "apprentiguide-agent"      # the LangGraph agent (app/api_agent.py), loaded on its first request
 app = FastAPI(title="ApprentiGuide")
 # Only requests addressed to this computer (host.docker.internal: Open WebUI in Docker). A web page that points its
 # own domain at 127.0.0.1 (DNS rebinding) sends that domain as Host and is refused.
@@ -404,11 +406,13 @@ def transcriptions(file: UploadFile = File(...), model: str = Form(""), language
 
 @app.get("/v1/models")
 def models():
-    return {"object": "list", "data": [{"id": MODEL_ID, "object": "model", "created": 0, "owned_by": "apprentiguide"}]}
+    return {"object": "list", "data": [{"id": i, "object": "model", "created": 0, "owned_by": "apprentiguide"}
+                                       for i in (MODEL_ID, AGENT_ID)]}
 
 
 @app.post("/v1/chat/completions")
-def chat(body: dict, authorization: str | None = Header(default=None)):
+def chat(body: dict, authorization: str | None = Header(default=None),
+         x_openwebui_chat_id: str | None = Header(default=None)):
     messages = [{"role": m.get("role"), "content": text_of(m.get("content"))} for m in body.get("messages", [])]
     users = [i for i, m in enumerate(messages) if m["role"] == "user"]
     if not users:
@@ -422,13 +426,24 @@ def chat(body: dict, authorization: str | None = Header(default=None)):
     # The history goes to the cloud model too (follow-up rewrite): personal data masked first.
     history = [{**m, "content": guardrail.mask_pii(m["content"])[0]} for m in history]
     reply_id, created = f"chatcmpl-{uuid.uuid4().hex[:12]}", int(time.time())
+    use_agent = body.get("model") == AGENT_ID
+    model_id = AGENT_ID if use_agent else MODEL_ID
+
+    def agent_reply():
+        import api_agent
+        asked = [guardrail.mask_pii(messages[i]["content"])[0] for i in users]
+        shown = next((m["content"] for m in reversed(messages[:users[-1]]) if m["role"] == "assistant"), "")
+        return api_agent.reply(asked, x_openwebui_chat_id, shown)
+
     if not body.get("stream"):
-        if content is None:
+        if content is None and use_agent:
+            content = agent_reply()[1]
+        elif content is None:
             content = render(pipeline.answer(pipeline.standalone(question, history), history))
-        return {"id": reply_id, "object": "chat.completion", "created": created, "model": MODEL_ID,
+        return {"id": reply_id, "object": "chat.completion", "created": created, "model": model_id,
                 "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
                              "finish_reason": "stop"}]}
-    base = {"id": reply_id, "object": "chat.completion.chunk", "created": created, "model": MODEL_ID}
+    base = {"id": reply_id, "object": "chat.completion.chunk", "created": created, "model": model_id}
 
     def sse(delta: dict | None = None, event: dict | None = None, finish: str | None = None) -> str:
         data = {**base, "choices": [] if event else [{"index": 0, "delta": delta or {}, "finish_reason": finish}]}
@@ -439,6 +454,13 @@ def chat(body: dict, authorization: str | None = Header(default=None)):
     def events():
         if content is not None:  # interface task
             yield sse({"role": "assistant", "content": content})
+        elif use_agent:
+            yield sse(event=status("L'agent travaille…")["event"])
+            steps, answer = agent_reply()
+            for step in steps:
+                yield sse(event=status(step)["event"])
+            yield sse({"content": answer})
+            yield sse(event=status(f"Terminé : {len(steps)} étape(s)", done=True)["event"])
         else:
             for item in answer_events(question, history):
                 if "event" in item:

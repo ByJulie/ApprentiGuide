@@ -4,6 +4,12 @@ model:
   base_url: https://api.groq.com/openai/v1
   name: openai/gpt-oss-120b   # the model of every final run and of the demo
   fallback: openai/gpt-oss-20b  # answers in the agent's interface when the model above fails (S10)
+  # Keys tried after api_key_env by the agent's interfaces (names in .env, never the keys). GROQ_API_KEY_5 and _6 are
+  # left out: kept for the demonstration and the measurements.
+  fallback_key_envs: [GROQ_API_KEY_2, GROQ_API_KEY_3, GROQ_API_KEY_4]
+  fallback_local:             # last resort of the agent when Groq fails: degraded mode, on this computer (S10)
+    base_url: http://localhost:11434/v1
+    name: apprentiguide-local # qwen2.5:7b with a longer context, made by: ollama create (README, section 3)
   api_key_env: GROQ_API_KEY
   # Cerebras (trial credits, needs a payment method):
   #   base_url: https://api.cerebras.ai/v1   name: gpt-oss-120b      api_key_env: CEREBRAS_API_KEY

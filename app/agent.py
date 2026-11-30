@@ -67,37 +67,56 @@ def system_prompt(user: str, today: date) -> str:
             + memory.context(user, today))
 
 
-# Errors after which the fallback model answers instead: unreachable, too slow, rate limit, provider failure.
-MODEL_FAILURES = (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError)
+# Errors after which a fallback model answers instead: unreachable, too slow, rate limit, provider failure, refused key.
+MODEL_FAILURES = (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError,
+                  openai.AuthenticationError)
 
 
-def with_fallback(primary, secondary):
-    """primary, and secondary when primary fails with one of MODEL_FAILURES (S10)."""
-    return primary.with_fallbacks([secondary], exceptions_to_handle=MODEL_FAILURES)
+def with_fallback(primary, *others):
+    """primary, then each of the others in turn when the one before fails with one of MODEL_FAILURES (S10)."""
+    return primary.with_fallbacks(list(others), exceptions_to_handle=MODEL_FAILURES)
 
 
 def default_llm(api_key: str | None = None, fallback: bool = False, break_primary: bool = False,
-                name: str | None = None):
+                name: str | None = None, break_groq: bool = False):
     """gpt-oss-120b on Groq through LangChain, with the settings of config.yaml and the strict tool schemas.
     api_key: another key than the one config.yaml names (eval/agent_eval.py rotates keys). name: another model of
     the same provider (the evaluation of the fallback model).
-    fallback: after a few tries, the model of config.yaml's "fallback" answers (the interface; never the
-    measurements, which must stay on one model). break_primary: the primary points to a closed port (demo, test)."""
+    fallback (the interfaces; never the measurements, which must stay on one model): the main model with the key of
+    api_key_env then with each key of "fallback_key_envs", then the "fallback" model with the same keys, then the
+    local model of "fallback_local" (degraded mode, Ollama).
+    break_primary, break_groq: the primary, or both Groq models, point to a closed port (demo, test)."""
     import os
     from langchain_openai import ChatOpenAI
     from app import pipeline
     m = pipeline.CFG["model"]
 
-    def model(name: str, base_url: str, max_retries: int):
-        llm = ChatOpenAI(model=name, base_url=base_url, api_key=api_key or os.environ.get(m["api_key_env"], "missing"),
+    def model(name: str, base_url: str, max_retries: int, key: str | None = None):
+        llm = ChatOpenAI(model=name, base_url=base_url,
+                         api_key=key or api_key or os.environ.get(m["api_key_env"], "missing"),
                          temperature=m.get("temperature", 0), max_tokens=m.get("max_tokens", 2000), timeout=60,
                          reasoning_effort=m.get("reasoning_effort"), max_retries=max_retries)
         return llm.bind_tools(tools.schemas() + memory.schemas(), strict=True)
 
     if not fallback:
         return model(name or m["name"], m["base_url"], 12)
-    primary = model(m["name"], "http://127.0.0.1:9/v1" if break_primary else m["base_url"], 3)
-    return with_fallback(primary, model(m["fallback"], m["base_url"], 6))
+    first = api_key or os.environ.get(m["api_key_env"], "missing")
+    spare = [] if api_key else [os.environ[e] for e in m.get("fallback_key_envs", []) if os.environ.get(e)]
+    closed = "http://127.0.0.1:9/v1"
+
+    def groq(name: str, broken: bool, max_retries: int) -> list:
+        """One model with each key in turn; a model cut for a demonstration is tried once."""
+        if broken:
+            return [model(name, closed, 1, first)]
+        return [model(name, m["base_url"], max_retries, k) for k in [first, *spare]]
+
+    chain = (groq(m["name"], break_primary or break_groq, 1 if spare else 3)
+             + groq(m["fallback"], break_groq, 2 if spare else 6))
+    if local := m.get("fallback_local"):
+        llm = ChatOpenAI(model=local["name"], base_url=local["base_url"], api_key="ollama", temperature=0,
+                         max_tokens=m.get("max_tokens", 2000), timeout=180, max_retries=1)
+        chain.append(llm.bind_tools(tools.schemas() + memory.schemas()))
+    return with_fallback(*chain)
 
 
 def user_text(messages) -> str:

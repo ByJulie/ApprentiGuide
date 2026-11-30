@@ -462,7 +462,7 @@ The test suite sent traces once before `tests/conftest.py` existed (sessions t1 
 
 **Router, one run per request** (not the comparison): request 1 → RAG, cited answer; requests 2, 3 and 5 → agent, as expected; request 4 → agent, expected RAG, and the agent asked for the sector without searching (wrong).
 
-**Comparison with and without router: protocol fixed before measuring, not run yet (planned with S10).** Five requests, both workflows, three runs each, alternated; same 1500-character cut for the agent, RAG passages whole. The router is kept only if, on requests 1 and 4, median tokens are at least 20 % lower (router included), median calls (rewrite and router included) and median time (approval wait excluded) are not higher; the right branch 15 times out of 15; no fewer right answers; at most 10 % more tokens on requests 2, 3 and 5. A run delayed by a rate limit is redone. If only the token threshold fails, the RAG branch is run again on requests 1 and 4 with the same cut (6 runs); if it passes, the router is kept only with the cut, and the sheet says the accuracy is validated on requests 1 and 4 only.
+**Comparison with and without router: protocol fixed before measuring, not measured.** Five requests, both workflows, three runs each, alternated; same 1500-character cut for the agent, RAG passages whole. The router is kept only if, on requests 1 and 4, median tokens are at least 20 % lower (router included), median calls (rewrite and router included) and median time (approval wait excluded) are not higher; the right branch 15 times out of 15; no fewer right answers; at most 10 % more tokens on requests 2, 3 and 5. A run delayed by a rate limit is redone. If only the token threshold fails, the RAG branch is run again on requests 1 and 4 with the same cut (6 runs); if it passes, the router is kept only with the cut, and the sheet says the accuracy is validated on requests 1 and 4 only.
 
 **What we learned in n8n:**
 - It gives the model both the text and the structured copy of an MCP result: over HTTP `search_texts` now sends text only (second model call of the email request: about 4300 tokens before, 3000 after).
@@ -484,9 +484,9 @@ Full plan: `docs/safety_plan.md` (test set, metrics, lethal trifecta, ASI02 and 
 
 Full checklist: `docs/launch_checklist.md`.
 
-- **Interface:** `app/gradio_app.py` (Gradio, local only): chat, tool steps, approval buttons, a log of each request without its text.
+- **Interfaces** (local only): the agent is the model `apprentiguide-agent` of Open WebUI (`app/api_agent.py`: tool calls as status lines, email approved by typing « oui » under the draft) and has a Gradio page (`app/gradio_app.py`: tool steps, approval buttons). Each request is logged without its text.
 - **Cost and latency per task** (20 cases, `gpt-oss-120b`): median 0.0008 USD and 4635 tokens; latency p50 24.6 s, p95 39.1 s (search on CPU, rate-limit waits included).
-- **Fallback:** `gpt-oss-20b`, tried with the primary unreachable; 13/20 on the test set against 14/20, half the price, one approval asked in a case that forbids the email.
+- **Fallback:** Groq keys in turn on `gpt-oss-120b`, then on `gpt-oss-20b`, then a local `qwen2.5:7b` (degraded mode). `gpt-oss-20b` on the test set: 13/20 against 14/20, half the price, one approval asked in a case that forbids the email. The local model was tried on one request with Groq cut, not measured.
 
 ## Kickoff summary
 
@@ -537,4 +537,4 @@ Full checklist: `docs/launch_checklist.md`.
 | S6-S7 | Tracing with Langfuse | `app/tracing.py`, this sheet; tests `tests/test_tracing.py` |
 | S7 | n8n: MCP server connected, approval on the write tool | `n8n/`, this sheet, S7; tests `tests/test_n8n_routes.py`, `tests/test_server.py` |
 | S9 | Test set and safety plan | `docs/safety_plan.md`, `eval/agent_testset.jsonl`, `eval/agent_eval.py`; tests `tests/test_agent.py`, `tests/test_agent_eval.py` |
-| S10 | Interface, cost and latency, fallback, launch checklist | `app/gradio_app.py`, `docs/launch_checklist.md`; tests `tests/test_gradio_app.py` |
+| S10 | Interface, cost and latency, fallback, launch checklist | `app/api_agent.py`, `app/gradio_app.py`, `docs/launch_checklist.md`; tests `tests/test_api_agent.py`, `tests/test_gradio_app.py` |

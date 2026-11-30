@@ -38,6 +38,7 @@ uvicorn api:app --app-dir app --host 127.0.0.1 --port 8001   # OpenAI-compatible
 docker run -d --name apprentiguide-webui --restart unless-stopped -p 127.0.0.1:3080:8080 --add-host=host.docker.internal:host-gateway \
   -e OPENAI_API_BASE_URL=http://host.docker.internal:8001/v1 -e OPENAI_API_KEY=local \
   -e ENABLE_OLLAMA_API=False -e WEBUI_AUTH=False -e WEBUI_NAME=ApprentiGuide \
+  -e ENABLE_FORWARD_USER_INFO_HEADERS=True \
   -e ENABLE_PERSISTENT_CONFIG=False -e ENABLE_TITLE_GENERATION=True -e ENABLE_TAGS_GENERATION=False \
   -e ENABLE_FOLLOW_UP_GENERATION=False -e ENABLE_AUTOCOMPLETE_GENERATION=False \
   -e AUDIO_STT_ENGINE=openai -e AUDIO_STT_OPENAI_API_BASE_URL=http://host.docker.internal:8001/v1 \
@@ -75,7 +76,16 @@ Interface of the agent (Agentic AI, S10), on this computer only, database runnin
 python app/gradio_app.py                    # http://127.0.0.1:7860 : chat, tool steps, approval of an email
 python app/gradio_app.py --break-primary    # the fallback model (config.yaml) answers
 ```
-Open WebUI and Streamlit above run the RAG product, not the agent. Cost, latency, fallback, limits and the demo scenario: `docs/launch_checklist.md`.
+The agent is also the second model of Open WebUI, **apprentiguide-agent** (same API and container as above): tool calls as status lines; an email is shown, then you type `oui` or `non`. Start the API with the Python of `.venv`. The header `ENABLE_FORWARD_USER_INFO_HEADERS` tells the API which conversation is answering; without it no email can be approved. It also sends the Open WebUI user's name and email to the API: keep only the local connection, and the port bound to 127.0.0.1 (no authentication: any program of this computer can reach it). Streamlit runs the RAG product only.
+
+Both interfaces of the agent try several Groq keys before the smaller and the local model: `GROQ_API_KEY`, then `GROQ_API_KEY_2` to `_4` if they are in `.env` (`fallback_key_envs` in `config.yaml`).
+
+Local fallback of the agent (degraded mode, used when both Groq models fail), once:
+```bash
+ollama pull qwen2.5:7b
+ollama create apprentiguide-local -f app/ollama_fallback.Modelfile
+```
+Demonstrations: `AGENT_BREAK=primary` or `AGENT_BREAK=groq` before `uvicorn`, or `--break-primary` / `--break-groq` for Gradio. Cost, latency, fallback, limits and the demo scenario: `docs/launch_checklist.md`.
 
 ## 4. Data
 See `data/README.md`: Code du travail, CESEDA and Code de la sécurité sociale articles through the Legifrance API (PISTE), Service-Public.fr fact sheets (open data DILA, Licence Ouverte), how they were selected and cleaned. Fact sheets from the open data file of 25 Oct. 2026 (date shown under every answer); articles fetched on 25 and 30 Oct. 2026, each with its version date. No personal data in the corpus; user questions are not stored.
@@ -100,8 +110,8 @@ The development measurements made while building the retrieval (to choose its se
 |---|---|
 | Claude Code (Anthropic), by Johanna Fokui | Retrieval, interface and evaluation tooling code (`rag/`, `app/`, `eval/eval.py`, `eval/voice_eval.py`), development measurements, proposals for the test set (11 questions with ids A01 to A11 and `gold_added` sources, each with a quote from the text; to be accepted or removed by the evaluation lead), drafts of the documentation. Every result was checked by running it; the decisions are ours. |
 | Claude Code (Anthropic), by Nafissatou Ndiaye | Drafts of the test set and red-team set, review of the gold sources against the texts (`eval/review_testset.py`), judge and calibration code (`eval/judge.py`), input guardrail (`app/guardrail.py`), red-team runner (`eval/redteam.py`), drafts of the evaluation report, red-team log and system card. Gold sources and labels are decided by the evaluation lead. |
-| Claude Code (Anthropic) and OpenCode with Gemini 3.5 Flash Lite (Google), by Julie Abouem | Claude Code: proposals and code for the n8n workflows, the local routes and the MCP server changes, their tests and drafts of their documentation (S7), proposal of the OpenCode configuration (S8), proposals and code for the agent test set, the evaluation script, the write policy, their tests and a draft of the safety plan (S9). OpenCode: draft of `AGENTS.md` and the code of one test of `search_texts` (database unavailable), under approval. Julie approved the plans, agreed the router protocol and the S7 scope with the team, tested the approval flow before committing, tested that OpenCode could not read secret files or commit, completed `AGENTS.md` with the project rules, and reviewed the plan of the test before it was written. Every result was checked by running it; the decisions are ours. |
-| *(each member adds the tools they used)* | |
+| Claude Code (Anthropic), by Julie Abouem | Julie's work on the agent: n8n workflows with email approval, agent test set, security controls, interfaces (Gradio and the agent inside Open WebUI), fallback models (Groq, then local) and launch checklist. Julie set the scope with the team (including the router protocol), chose between the proposed options (for example removing new instructions that made a key case fail, a budget of 6 tool calls, Gradio with a smaller fallback model), asked for up to date measurements with a 95 % interval, and tested the results before committing. Claude Code assisted with proposals, code, tests, measurement scripts and drafts of the documentation and of the techniques sheet. |
+| OpenCode with Gemini 3.5 Flash Lite (Google), by Julie Abouem | Julie set up and checked the coding agent (configuration first proposed with Claude Code): verified that it could not read secret files or commit, completed `AGENTS.md` with the project rules, and reviewed the plan of a test before it was written. OpenCode drafted `AGENTS.md` and wrote that test of `search_texts` (database unavailable), under approval. |
 
 ## 7. Team
 | Member | Main role | Also worked on |

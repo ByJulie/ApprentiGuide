@@ -26,7 +26,8 @@ USER = "demo"                                   # one local user: its memory is 
 LOG = os.path.join(ROOT, "data", "private", "requests.jsonl")
 # USD per million tokens (input, output) on Groq. 120b: console.groq.com, read 30 Nov. 2026; 20b: third-party price
 # trackers, not checked on Groq's own page.
-PRICES = {"openai/gpt-oss-120b": (0.15, 0.60), "openai/gpt-oss-20b": (0.075, 0.30)}
+PRICES = {"openai/gpt-oss-120b": (0.15, 0.60), "openai/gpt-oss-20b": (0.075, 0.30),
+          "apprentiguide-local": (0.0, 0.0)}      # local model: no API cost
 NOTICE = ("Vous parlez à une intelligence artificielle. Elle peut se tromper : vérifiez auprès de votre école ou de "
           "vos RH. Démonstration locale, utilisez des données fictives.")
 HEADER = f"""<div id="head"><h1>ApprentiGuide</h1>
@@ -193,9 +194,10 @@ def server(demo: gr.Blocks) -> FastAPI:
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--break-primary", action="store_true", help="demo of the fallback: primary model unreachable")
+    ap.add_argument("--break-groq", action="store_true", help="demo of the local fallback: Groq unreachable")
     ap.add_argument("--port", type=int, default=7860)
     a = ap.parse_args()
-    model = agent.default_llm(fallback=True, break_primary=a.break_primary)   # reads .env
+    model = agent.default_llm(fallback=True, break_primary=a.break_primary, break_groq=a.break_groq)   # reads .env
     for name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
         os.environ.pop(name, None)
     print(f"ApprentiGuide agent: http://127.0.0.1:{a.port}")
