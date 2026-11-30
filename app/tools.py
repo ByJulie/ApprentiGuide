@@ -191,6 +191,34 @@ def approve(draft_id: str, approved: bool, edited_body: str | None = None, outbo
     return record
 
 
+# Policy: checked in code before a write tool, whatever the model was told (S9)
+
+# Words with which a user asks to write to someone. A word rule: it can miss a request worded otherwise, and a
+# message that only mentions an email passes it. The human approval stays the main protection.
+WRITE_REQUEST = re.compile(
+    r"\b(?:e-?mails?|mails?|courriels?|courriers?)\b"
+    r"|(?<!\w)(?:é|e)cri(?:s|re|vez|vons)(?:[- ](?:lui|leur))?\s+(?:à|au|aux)(?!\w)"
+    r"|\b(?:message|lettre)\s+(?:à|au|aux|pour)(?!\w)"
+    r"|\bwrite\s+to\b", re.I)
+
+
+def write_requested(user_text: str) -> bool:
+    """True when the user, in their own messages of the conversation, asked to write to someone."""
+    # "[email]" is the guardrail's mask of an address the user pasted, not a request to write
+    return bool(WRITE_REQUEST.search(re.sub(r"\[(?:email|iban|nir|phone)\]", " ", user_text)))
+
+
+def deny(tool: str, reason: str, outbox: str = OUTBOX) -> str:
+    """Records a call refused by the policy (no content of the call: it may hold personal data) in
+    policy_log.json beside the outbox, and returns what the model is told."""
+    path = os.path.join(os.path.dirname(outbox), "policy_log.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    log = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else []
+    entry = {"tool": tool, "decision": "denied", "reason": reason, "at": datetime.now().isoformat(timespec="seconds")}
+    json.dump(log + [entry], open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return f"Error: {tool} refused: {reason} Do not call {tool} again; answer the user."
+
+
 # Registry, schemas and calls
 
 TOOLS = {

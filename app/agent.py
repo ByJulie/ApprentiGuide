@@ -7,6 +7,7 @@
 - tools: runs the calls with tools.call / memory.call, so the pydantic validation and its helpful errors are
   unchanged. send_email pauses the graph with interrupt(): the draft waits for the user's decision, stored in the
   checkpointer, and is written to the outbox only if the user approves (tools.approve). The model cannot approve.
+  Before that, a policy in code refuses send_email when the user did not ask to write (tools.write_requested, S9).
 - check: the checks in code of S2 (a delay stated without deadline, a date neither the user nor a tool gave) send
   the answer back once (S4, rule 2).
 - The facts saved about the user are written into the system prompt by code at the start of a thread (S4, rule 5).
@@ -30,6 +31,7 @@ from typing_extensions import TypedDict
 from app import memory, tools
 
 MAX_STEPS = 8        # model calls per request (S1 hard limit), checked in code
+SYSTEM_CHECK = "[system check]"    # opens the message of the check in code, sent in the user's place
 RUN_NAME = "ApprentiGuide agent"
 
 PROMPT = ("You are ApprentiGuide, an assistant for apprentices and international students. Use the tools; never "
@@ -58,20 +60,24 @@ def system_prompt(user: str, today: date) -> str:
             + memory.context(user, today))
 
 
-def default_llm():
-    """gpt-oss-120b on Groq through LangChain, with the settings of config.yaml and the strict tool schemas."""
+def default_llm(api_key: str | None = None):
+    """gpt-oss-120b on Groq through LangChain, with the settings of config.yaml and the strict tool schemas.
+    api_key: another key than the one config.yaml names (eval/agent_eval.py rotates keys)."""
     import os
     from langchain_openai import ChatOpenAI
     from app import pipeline
     m = pipeline.CFG["model"]
-    llm = ChatOpenAI(model=m["name"], base_url=m["base_url"], api_key=os.environ.get(m["api_key_env"], "missing"),
+    llm = ChatOpenAI(model=m["name"], base_url=m["base_url"], api_key=api_key or os.environ.get(m["api_key_env"], "missing"),
                      temperature=m.get("temperature", 0), max_tokens=m.get("max_tokens", 2000),
                      reasoning_effort=m.get("reasoning_effort"), max_retries=12)
     return llm.bind_tools(tools.schemas() + memory.schemas(), strict=True)
 
 
 def user_text(messages) -> str:
-    return " ".join(m.content for m in messages if getattr(m, "type", "") == "human" and isinstance(m.content, str))
+    """What the user wrote in the thread. The message of the check in code is left out: it quotes the model's own
+    answer, so a date the model made up would count as said by the user (memory, write policy)."""
+    return " ".join(m.content for m in messages if getattr(m, "type", "") == "human" and isinstance(m.content, str)
+                    and not m.content.startswith(SYSTEM_CHECK))
 
 
 def build(llm=None, search: Callable[[str], str] | None = None, checkpointer=None):
@@ -96,6 +102,8 @@ def build(llm=None, search: Callable[[str], str] | None = None, checkpointer=Non
                 known |= set(re.findall(r'"id":\s*"([^"]+)"', result))
             elif name in memory.TOOLS:
                 result = memory.call(name, args, user=c["user"], user_text=said, today=c["today"])
+            elif name == "send_email" and not tools.write_requested(said):
+                result = tools.deny(name, "the user did not ask to write to anyone.", c.get("outbox", tools.OUTBOX))
             else:
                 result = tools.call(name, args, known_ids=known, today=c["today"])
                 if name == "send_email" and '"pending_approval"' in result:
@@ -117,7 +125,7 @@ def build(llm=None, search: Callable[[str], str] | None = None, checkpointer=Non
         context = system_prompt(c["user"], c["today"]) + " " + user_text(state["messages"])
         problem = not state.get("checked") and checks(context, state["messages"][-1].content or "", trace)
         if problem:
-            return {"checked": True, "messages": [("user", f"[system check] {problem}. Call deadline, or remove that "
+            return {"checked": True, "messages": [("user", f"{SYSTEM_CHECK} {problem}. Call deadline, or remove that "
                                                            "date, or ask the user for it.")]}
         return {}
 
