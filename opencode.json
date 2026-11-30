@@ -1,0 +1,50 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "google/gemini-3.5-flash-lite",
+  "small_model": "google/gemini-3.5-flash-lite",
+  "enabled_providers": ["google"],
+  "share": "disabled",
+  "autoupdate": false,
+  "permission": {
+    "*": "ask",
+    "read": {
+      "*": "allow",
+      "*.env": "deny",
+      "*.env.*": "deny",
+      "*.env.example": "allow",
+      "*data/private*": "deny",
+      "*data\\private*": "deny"
+    },
+    "glob": "allow",
+    "grep": "ask",
+    "edit": {
+      "*": "ask",
+      "*.env": "deny",
+      "*.env.*": "deny",
+      "*data/private*": "deny",
+      "*data\\private*": "deny"
+    },
+    "bash": {
+      "*": "ask",
+      "git commit*": "deny",
+      "git push*": "deny"
+    },
+    "webfetch": "deny",
+    "websearch": "deny",
+    "external_directory": "deny"
+  },
+  "agent": {
+    "plan": {
+      "permission": {
+        "edit": "deny"
+      }
+    }
+  },
+  "mcp": {
+    "apprentiguide": {
+      "type": "local",
+      "command": ["python", "server.py"],
+      "enabled": true
+    }
+  }
+}

@@ -76,3 +76,18 @@ def test_search_result_is_sent_once_over_http(monkeypatch):
     finally:
         monkeypatch.delenv("MCP_PORT")
         importlib.reload(server)
+
+
+def test_search_texts_when_database_unavailable_returns_error(monkeypatch):
+    import importlib
+    import server
+    from app import tools
+    monkeypatch.delenv("MCP_PORT", raising=False)
+    importlib.reload(server)
+    monkeypatch.setattr(tools, "search_texts", lambda args: (_ for _ in ()).throw(Exception("connection refused")))
+
+    async def call():
+        async with Client(server.mcp) as c:
+            return await c.call_tool("search_texts", {"query": "conges examens"}, raise_on_error=False)
+    r = run(call())
+    assert r.is_error and "search_texts needs the ApprentiGuide database and models" in r.content[0].text
