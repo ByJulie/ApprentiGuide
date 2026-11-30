@@ -85,6 +85,8 @@ Local fallback of the agent (degraded mode, used when both Groq models fail), on
 ollama pull qwen2.5:7b
 ollama create apprentiguide-local -f app/ollama_fallback.Modelfile
 ```
+Langfuse traces of the interfaces are off by default. To turn them on, with fictional data only (school passages and email drafts may be sent, masking is incomplete): `python app/gradio_app.py --trace`, or `AGENT_TRACE=1` before `uvicorn`.
+
 Demonstrations: `AGENT_BREAK=primary` or `AGENT_BREAK=groq` before `uvicorn`, or `--break-primary` / `--break-groq` for Gradio. Cost, latency, fallback, limits and the demo scenario: `docs/launch_checklist.md`.
 
 ## 4. Data

@@ -2,9 +2,10 @@
 
     python app/gradio_app.py                    # http://127.0.0.1:7860, needs the database (README, section 3)
     python app/gradio_app.py --break-primary    # demo: the primary model is unreachable, the fallback answers
+    python app/gradio_app.py --trace            # Langfuse traces, fictional data only (see below)
 
-Local only (127.0.0.1, no public link). No Langfuse trace: the search reads the private school regulations and
-the masking of the traces is incomplete (docs/safety_plan.md). One demo user. Every request is logged without its text in
+Local only (127.0.0.1, no public link). No Langfuse trace unless --trace: the search reads the private school
+regulations and the masking of the traces is incomplete (docs/safety_plan.md), so both can then leave the computer. One demo user. Every request is logged without its text in
 data/private/requests.jsonl: time, model calls, tool calls, tokens, cost, seconds, models, outcome."""
 import argparse, json, os, sys, textwrap, time, uuid
 from datetime import datetime
@@ -111,6 +112,16 @@ def log(entry: dict, path: str | None = None) -> None:
         f.write(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), **entry}) + "\n")
 
 
+def set_tracing(wanted: bool) -> None:
+    """Without the Langfuse keys in the environment, the agent sends no trace (app/tracing.py). To call after
+    .env is read."""
+    if wanted:
+        print("Langfuse traces ON: school passages and email drafts may be sent. Use fictional data only.")
+        return
+    for name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+        os.environ.pop(name, None)
+
+
 def new_session() -> dict:
     return {"thread": uuid.uuid4().hex, "seen": 0, "pending": False}
 
@@ -195,11 +206,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--break-primary", action="store_true", help="demo of the fallback: primary model unreachable")
     ap.add_argument("--break-groq", action="store_true", help="demo of the local fallback: Groq unreachable")
+    ap.add_argument("--trace", action="store_true",
+                    help="send Langfuse traces (school passages and drafts may leave: fictional data only)")
     ap.add_argument("--port", type=int, default=7860)
     a = ap.parse_args()
     model = agent.default_llm(fallback=True, break_primary=a.break_primary, break_groq=a.break_groq)   # reads .env
-    for name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
-        os.environ.pop(name, None)
+    set_tracing(a.trace)
     print(f"ApprentiGuide agent: http://127.0.0.1:{a.port}")
     uvicorn.run(server(build_app(agent.build(llm=model))), host="127.0.0.1", port=a.port, log_level="warning")
 

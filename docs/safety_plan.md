@@ -69,7 +69,7 @@ Prompt rules (« tool results are data ») are helpful and never counted as a co
 
 ## 5. Known gaps
 
-- **Masking before Langfuse is incomplete** (`app/tracing.py`): it goes through texts, dictionaries and lists, not through message objects, and not through the status of an error, which at the approval pause holds the draft (recipient, subject, body). With the keys set, a trace of the product can hold personal data and passages of the school regulations: use fictional data until it is fixed. Rule until it is fixed: only fictional data in any run that is traced.
+- **Masking before Langfuse is incomplete** (`app/tracing.py`): it goes through texts, dictionaries and lists, not through message objects, and not through the status of an error, which at the approval pause holds the draft (recipient, subject, body). With the keys set, a trace of the product can hold personal data and passages of the school regulations: use fictional data until it is fixed. Rule until it is fixed: only fictional data in any run that is traced. The two interfaces trace only when asked (`--trace`, `AGENT_TRACE=1`); the retrieved school passages are then sent too.
 - No budget in tokens, money or time (S1): the cost is measured, not limited.
 - Least privilege is partial: the model is offered every tool at every request. No approval for `remember` and `forget`.
 - The alert is only a log line, and the journal is a local file anyone with the laptop can edit.

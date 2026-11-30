@@ -13,7 +13,7 @@ State on 30 November 2026. « Yes » means built and tried; the limits are writt
 | Each request logged, without its text | yes for the interface | `data/private/requests.jsonl`: time, calls, tokens, cost, seconds, models, outcome. Success is not judged; no dashboard |
 | Kill switch and alert | yes | file `data/private/stop_writes`; the alert is a log line only |
 | Secrets out of the code | yes | `.env` (gitignored) |
-| Personal data | partial | masked in the question (email, phone, social security number, IBAN, not names); the interfaces send no Langfuse trace; only fictional data in any traced run; the agent's long-term memory has no screen to see or delete it |
+| Personal data | partial | masked in the question (email, phone, social security number, IBAN, not names); the interfaces send no Langfuse trace unless asked (`--trace`, `AGENT_TRACE=1`); only fictional data in any traced run; the agent's long-term memory has no screen to see or delete it |
 | Demo plan with a planned failure | yes | below |
 
 ## Cost and latency per task

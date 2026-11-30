@@ -6,8 +6,9 @@ answer just above carries the reference of the waiting draft (an older draft can
 arrows of Open WebUI). A conversation is known by
 the header Open WebUI sends with ENABLE_FORWARD_USER_INFO_HEADERS=True; without it no email can be approved. If the
 history differs from the one seen (edited or regenerated message, restarted API), the agent starts again and any
-pending email is dropped. Nothing is traced (Langfuse) and each request is logged without its text, as in the Gradio
-interface. AGENT_BREAK=primary or groq cuts that model, to demonstrate the fallbacks."""
+pending email is dropped. Each request is logged without its text, as in the Gradio interface. No Langfuse trace
+unless AGENT_TRACE=1 (school passages and email drafts may then leave the computer: fictional data only).
+AGENT_BREAK=primary or groq cuts that model, to demonstrate the fallbacks."""
 import os
 import threading
 import time
@@ -29,8 +30,7 @@ def graph():
     if _graph is None:
         broken = os.environ.get("AGENT_BREAK", "")
         model = agent.default_llm(fallback=True, break_primary=broken == "primary", break_groq=broken == "groq")
-        for name in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
-            os.environ.pop(name, None)
+        ui.set_tracing(os.environ.get("AGENT_TRACE") == "1")
         _graph = agent.build(llm=model)
     return _graph
 
