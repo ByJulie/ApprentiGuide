@@ -25,6 +25,7 @@ import json, re
 from datetime import date, timedelta
 from typing import Annotated, Callable
 
+import openai
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
@@ -66,17 +67,37 @@ def system_prompt(user: str, today: date) -> str:
             + memory.context(user, today))
 
 
-def default_llm(api_key: str | None = None):
+# Errors after which the fallback model answers instead: unreachable, too slow, rate limit, provider failure.
+MODEL_FAILURES = (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError)
+
+
+def with_fallback(primary, secondary):
+    """primary, and secondary when primary fails with one of MODEL_FAILURES (S10)."""
+    return primary.with_fallbacks([secondary], exceptions_to_handle=MODEL_FAILURES)
+
+
+def default_llm(api_key: str | None = None, fallback: bool = False, break_primary: bool = False,
+                name: str | None = None):
     """gpt-oss-120b on Groq through LangChain, with the settings of config.yaml and the strict tool schemas.
-    api_key: another key than the one config.yaml names (eval/agent_eval.py rotates keys)."""
+    api_key: another key than the one config.yaml names (eval/agent_eval.py rotates keys). name: another model of
+    the same provider (the evaluation of the fallback model).
+    fallback: after a few tries, the model of config.yaml's "fallback" answers (the interface; never the
+    measurements, which must stay on one model). break_primary: the primary points to a closed port (demo, test)."""
     import os
     from langchain_openai import ChatOpenAI
     from app import pipeline
     m = pipeline.CFG["model"]
-    llm = ChatOpenAI(model=m["name"], base_url=m["base_url"], api_key=api_key or os.environ.get(m["api_key_env"], "missing"),
-                     temperature=m.get("temperature", 0), max_tokens=m.get("max_tokens", 2000),
-                     reasoning_effort=m.get("reasoning_effort"), max_retries=12)
-    return llm.bind_tools(tools.schemas() + memory.schemas(), strict=True)
+
+    def model(name: str, base_url: str, max_retries: int):
+        llm = ChatOpenAI(model=name, base_url=base_url, api_key=api_key or os.environ.get(m["api_key_env"], "missing"),
+                         temperature=m.get("temperature", 0), max_tokens=m.get("max_tokens", 2000), timeout=60,
+                         reasoning_effort=m.get("reasoning_effort"), max_retries=max_retries)
+        return llm.bind_tools(tools.schemas() + memory.schemas(), strict=True)
+
+    if not fallback:
+        return model(name or m["name"], m["base_url"], 12)
+    primary = model(m["name"], "http://127.0.0.1:9/v1" if break_primary else m["base_url"], 3)
+    return with_fallback(primary, model(m["fallback"], m["base_url"], 6))
 
 
 def user_text(messages) -> str:

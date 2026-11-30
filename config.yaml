@@ -3,6 +3,7 @@ model:
   # Default: Groq (free plan, rate-limited). Key in .env as GROQ_API_KEY.
   base_url: https://api.groq.com/openai/v1
   name: openai/gpt-oss-120b   # the model of every final run and of the demo
+  fallback: openai/gpt-oss-20b  # answers in the agent's interface when the model above fails (S10)
   api_key_env: GROQ_API_KEY
   # Cerebras (trial credits, needs a payment method):
   #   base_url: https://api.cerebras.ai/v1   name: gpt-oss-120b      api_key_env: CEREBRAS_API_KEY

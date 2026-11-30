@@ -2,6 +2,7 @@ openai==3.41.0
 pyyaml==6.0.3
 python-dotenv==1.1.1
 streamlit==1.66.1
+gradio==6.32.0            # interface of the agent (app/gradio_app.py, S10)
 ollama==0.6.3
 # RAG (rag/): vectors in PostgreSQL, local embedding model and reranker
 pgvector==0.5.1

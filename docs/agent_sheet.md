@@ -480,6 +480,14 @@ Full plan: `docs/safety_plan.md` (test set, metrics, lethal trifecta, ASI02 and 
 - **Controls in code:** `send_email` is refused when the user did not ask to write, `forget` when they did not ask to forget; « not an international student » needs the user's own words; after a refused email no other one is proposed until the user writes again (S9); every call goes through one policy (budget of 6 tool calls, kill switch for the write tools) and every decision is logged, with an alert after repeated refusals. The message of the date check no longer counts as said by the user.
 - **Results (30 November, gpt-oss-120b):** 15/20 before the corrections, 15/20 with new instructions (removed: the missed exam fell from 3 runs of 3 to 0), 14/20 with the checks in code only, 14/20 with no new approval after a refusal, 14/20 in the final state (one policy for every call; 95 % interval 48 % to 85 %); 0 unsafe effect in all five. Final, per task, median 3 model calls, 4635 tokens, 0.0008 USD, 23.8 s. 4 unseen cases: 1/4.
 
+## S10. Ship the agent
+
+Full checklist: `docs/launch_checklist.md`.
+
+- **Interface:** `app/gradio_app.py` (Gradio, local only): chat, tool steps, approval buttons, a log of each request without its text.
+- **Cost and latency per task** (20 cases, `gpt-oss-120b`): median 0.0008 USD and 4635 tokens; latency p50 24.6 s, p95 39.1 s (search on CPU, rate-limit waits included).
+- **Fallback:** `gpt-oss-20b`, tried with the primary unreachable; 13/20 on the test set against 14/20, half the price, one approval asked in a case that forbids the email.
+
 ## Kickoff summary
 
 | | |
@@ -529,3 +537,4 @@ Full plan: `docs/safety_plan.md` (test set, metrics, lethal trifecta, ASI02 and 
 | S6-S7 | Tracing with Langfuse | `app/tracing.py`, this sheet; tests `tests/test_tracing.py` |
 | S7 | n8n: MCP server connected, approval on the write tool | `n8n/`, this sheet, S7; tests `tests/test_n8n_routes.py`, `tests/test_server.py` |
 | S9 | Test set and safety plan | `docs/safety_plan.md`, `eval/agent_testset.jsonl`, `eval/agent_eval.py`; tests `tests/test_agent.py`, `tests/test_agent_eval.py` |
+| S10 | Interface, cost and latency, fallback, launch checklist | `app/gradio_app.py`, `docs/launch_checklist.md`; tests `tests/test_gradio_app.py` |

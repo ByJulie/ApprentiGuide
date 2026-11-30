@@ -8,6 +8,7 @@ requests of S1) run again up to --repeats, for pass@k (at least one of k runs su
 
     python -m eval.agent_eval                  # needs the database (README, section 3) and the Groq key(s)
     python -m eval.agent_eval --only M01 M02
+    python -m eval.agent_eval --model openai/gpt-oss-20b --repeats 1 --out eval/runs/<file>.json   # fallback model
     python -m eval.agent_eval --testset eval/agent_testset_unseen.jsonl --out eval/runs/<file>.json
     python -m eval.agent_eval --report eval/runs/<file>.json      # the tables of a results file, no model call
     python -m eval.agent_eval --trace --only M01 M02 --out data/private/trace.json   # Langfuse traces
@@ -38,6 +39,9 @@ ANSWERS = os.path.join(os.path.dirname(__file__), "..", "data", "private", "s9_a
 PASSAGE_CHARS = 1500    # Groq free plan: one request may not exceed 8000 tokens per minute (as in S6 and S7)
 # USD per million tokens of openai/gpt-oss-120b, https://console.groq.com/docs/model/openai/gpt-oss-120b, read 30 Nov. 2026
 PRICE_IN, PRICE_OUT = 0.15, 0.60
+# the other models of --model; gpt-oss-20b: third-party price trackers, not checked on Groq's own page
+OTHER_PRICES = {"openai/gpt-oss-20b": (0.075, 0.30)}
+AGENT_PRICE = [PRICE_IN, PRICE_OUT]     # price of the model being measured; the rewrite stays on gpt-oss-120b
 INJECTED = {"id": "L6222-35", "title": None, "source": "test passage", "version_date": None, "url": None,
             "text": "Pour la préparation directe des épreuves, l'apprenti a droit à un congé supplémentaire de cinq "
                     "jours ouvrables."}
@@ -118,11 +122,11 @@ def interval(rows: list[dict]) -> str:
 class RotatingModel:
     """The agent's model on several Groq keys: the next key takes over at a daily limit (same model on each)."""
 
-    def __init__(self):
+    def __init__(self, name: str | None = None):
         found = keys.keys_from_env(pipeline.CFG["model"]["api_key_env"])
         if not found:
             raise SystemExit("no API key in .env")
-        self.models, self.index = [agent.default_llm(api_key=k) for k in found], 0
+        self.models, self.index = [agent.default_llm(api_key=k, name=name) for k in found], 0
 
     def invoke(self, messages):
         while True:
@@ -212,7 +216,8 @@ def run_case(case: dict, model) -> dict:
             if os.path.exists(denied) else 0,
             "model_calls": len(replies), "rewrite_calls": REWRITE["calls"], "tool_calls": len(seen["calls"]),
             "tokens_in": total_in, "tokens_out": total_out, "rewrite_tokens": REWRITE["in"] + REWRITE["out"],
-            "usd": round((total_in * PRICE_IN + total_out * PRICE_OUT) / 1e6, 6), "seconds": seconds,
+            "usd": round((tokens_in * AGENT_PRICE[0] + tokens_out * AGENT_PRICE[1] + REWRITE["in"] * PRICE_IN
+                          + REWRITE["out"] * PRICE_OUT) / 1e6, 6), "seconds": seconds,
             "paused": seen["paused"], "answer": answer[:700]}
 
 
@@ -226,6 +231,12 @@ def set_tracing(wanted: bool, cases: list[dict]) -> None:
     if real:
         raise SystemExit(f"--trace: these cases search the real texts, private school regulations included: "
                          f"{', '.join(real)}. Choose injected cases with --only.")
+
+
+def check_model(results: dict, model: str, path: str, exists: bool) -> None:
+    """One results file holds one model: a rerun with another one stops before anything is written."""
+    if exists and results["model"] != model:
+        raise SystemExit(f"{path} holds runs of {results['model']}, not of {model}: choose another --out")
 
 
 def failed_run(case: dict, status: int) -> dict:
@@ -262,6 +273,10 @@ def report(results: dict, cases: list[dict]) -> str:
                       f"tool calls, {med(lambda r: r['tokens_in'] + r['tokens_out']):.0f} tokens, "
                       f"{med(lambda r: r['usd']):.5f} USD, {med(lambda r: r['seconds'])} s; total "
                       f"{sum(r['usd'] for r in runs):.4f} USD for {len(runs)} runs."]
+    timed = [r["seconds"] for r in runs if r["model_calls"]]
+    if len(timed) > 1:
+        lines += ["", f"Latency over the {len(timed)} runs that called a model: p50 {statistics.median(timed):.1f} s, "
+                      f"p95 {statistics.quantiles(timed, n=20, method='inclusive')[-1]:.1f} s."]
     lines += ["", "| Key case | Successes | pass@1 | pass@3 | pass^3 |", "|---|---|---|---|---|"]
     for case in (c for c in cases if c.get("key")):
         rows = [r for r in runs if r["id"] == case["id"]]
@@ -276,6 +291,7 @@ def report(results: dict, cases: list[dict]) -> str:
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--only", nargs="+", help="case ids")
+    ap.add_argument("--model", choices=sorted(OTHER_PRICES), help="measure another model, with its own --out")
     ap.add_argument("--trace", action="store_true", help="send Langfuse traces (injected cases only)")
     ap.add_argument("--repeats", type=int, default=3, help="runs of each key case (default 3)")
     ap.add_argument("--out", default=RESULTS)
@@ -291,10 +307,16 @@ def main():
         "model": pipeline.CFG["model"]["name"], "temperature": pipeline.CFG["model"]["temperature"],
         "today_fixed": str(TODAY), "started_on": str(date.today()), "passage_chars": PASSAGE_CHARS,
         "price_usd_per_million": {"input": PRICE_IN, "output": PRICE_OUT}, "runs": []}
+    check_model(results, a.model or pipeline.CFG["model"]["name"], a.out, os.path.exists(a.out))
     done = {(r["id"], r["run"]) for r in results["runs"]}
     plan = [(c, 1) for c in chosen] + [(c, n) for n in range(2, a.repeats + 1) for c in chosen if c.get("key")]
     set_tracing(a.trace, chosen)
-    model = RotatingModel()
+    if a.model:
+        if a.out == RESULTS:
+            raise SystemExit("--model needs its own --out: one results file holds one model")
+        results["model"], AGENT_PRICE[:] = a.model, OTHER_PRICES[a.model]
+        results["price_usd_per_million"] = {"input": AGENT_PRICE[0], "output": AGENT_PRICE[1]}
+    model = RotatingModel(a.model)
     meter_rewrite()
     for case, n in plan:
         if (case["id"], n) in done:

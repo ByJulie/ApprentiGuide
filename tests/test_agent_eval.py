@@ -60,3 +60,10 @@ def test_traces_are_off_by_default_and_never_take_a_real_search(monkeypatch):
     with pytest.raises(SystemExit, match="N01"):
         E.set_tracing(True, [CASES["M01"], CASES["N01"]])
 
+
+def test_one_results_file_holds_one_model():
+    E.check_model({"model": "a"}, "a", "f.json", True)
+    E.check_model({"model": "a"}, "b", "f.json", False)
+    with pytest.raises(SystemExit, match="another --out"):
+        E.check_model({"model": "a"}, "b", "f.json", True)
+

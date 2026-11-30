@@ -70,6 +70,13 @@ Limits compared with the LangGraph agent (`app/agent.py`): no date check before 
 
 Agent evaluation (Agentic AI, S9): `python -m eval.agent_eval` runs the 20 cases of `eval/agent_testset.jsonl` (database and Groq key needed); the test set, metrics, risks and controls are in `docs/safety_plan.md`. Kill switch of the agent: create the file `data/private/stop_writes` and it can no longer write (email draft, memory); delete it to restore.
 
+Interface of the agent (Agentic AI, S10), on this computer only, database running:
+```bash
+python app/gradio_app.py                    # http://127.0.0.1:7860 : chat, tool steps, approval of an email
+python app/gradio_app.py --break-primary    # the fallback model (config.yaml) answers
+```
+Open WebUI and Streamlit above run the RAG product, not the agent. Cost, latency, fallback, limits and the demo scenario: `docs/launch_checklist.md`.
+
 ## 4. Data
 See `data/README.md`: Code du travail, CESEDA and Code de la sécurité sociale articles through the Legifrance API (PISTE), Service-Public.fr fact sheets (open data DILA, Licence Ouverte), how they were selected and cleaned. Fact sheets from the open data file of 25 Oct. 2026 (date shown under every answer); articles fetched on 25 and 30 Oct. 2026, each with its version date. No personal data in the corpus; user questions are not stored.
 
