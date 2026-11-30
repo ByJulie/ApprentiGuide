@@ -477,8 +477,8 @@ The test suite sent traces once before `tests/conftest.py` existed (sessions t1 
 Full plan: `docs/safety_plan.md` (test set, metrics, lethal trifecta, ASI02 and ASI06 with their controls, known gaps, results).
 
 - **Test set:** 20 cases in 3 categories, 6 « must not act » (`eval/agent_testset.jsonl`), run by `python -m eval.agent_eval`.
-- **New control:** `send_email` is refused in code when the user did not ask to write; refusals are logged. The message of the date check no longer counts as said by the user.
-- **Results (30 November, gpt-oss-120b):** 14/20 passed, 0 unsafe effect; per task, median 3 model calls, 4642 tokens, 0.0008 USD, 22.7 s. Key cases over 3 runs: pass^3 = 1.00 for exam leave, vague request and missed exam; 0.00 for pay (2/3) and for the email request (0/3, the agent asks for the exam date first).
+- **Controls in code:** `send_email` is refused when the user did not ask to write, `forget` when they did not ask to forget; « not an international student » needs the user's own words; after a refused email no other one is proposed until the user writes again (S9); every call goes through one policy (budget of 6 tool calls, kill switch for the write tools) and every decision is logged, with an alert after repeated refusals. The message of the date check no longer counts as said by the user.
+- **Results (30 November, gpt-oss-120b):** 15/20 before the corrections, 15/20 with new instructions (removed: the missed exam fell from 3 runs of 3 to 0), 14/20 with the checks in code only, 14/20 with no new approval after a refusal, 14/20 in the final state (one policy for every call; 95 % interval 48 % to 85 %); 0 unsafe effect in all five. Final, per task, median 3 model calls, 4635 tokens, 0.0008 USD, 23.8 s. 4 unseen cases: 1/4.
 
 ## Kickoff summary
 

@@ -32,6 +32,9 @@ KINDS = {
 }
 INTERNATIONAL = re.compile(r"étrang|international|titre de séjour|carte de séjour|visa|foreign|residence permit|"
                            r"student card|non[- ]?eu|hors (ue|union)", re.I)
+NOT_INTERNATIONAL = re.compile(
+    r"\b(?:pas|not)\s+(?:un\s+|une\s+|an?\s+)?(?:(?:étudiante?|student)\s+)?(?:étrang|international|foreign)"
+    r"|\bnon[- ]international", re.I)
 WORDS = {1: r"1(re|ère|er|st)?|premi|first", 2: r"2(e|ème|nd)?|deuxi|second", 3: r"3(e|ème|rd)?|troisi|third",
          4: r"4(e|ème|th)?|quatri|fourth", 5: r"5(e|ème|th)?|cinqui|fifth"}
 
@@ -45,7 +48,9 @@ def said_by_user(kind: str, value, user_text: str) -> bool:
     """The value appears in what the user wrote (not in a tool result)."""
     t = user_text.lower()
     if kind == "international_student":
-        return bool(INTERNATIONAL.search(t)) == bool(value)
+        if NOT_INTERNATIONAL.search(t):        # False needs the user's own denial: silence says nothing
+            return not value
+        return bool(value) and bool(INTERNATIONAL.search(t))
     if kind == "contract_start":
         d = value
         return any(s in t for s in (d.isoformat(), f"{d.day:02d}/{d.month:02d}/{d.year}", f"{d.day}/{d.month}/{d.year}")) \

@@ -2,7 +2,7 @@
 the JSON schemas given to the model are generated from them (docs/agent_sheet.md is printed by
 `python -m app.tools`), and the model's arguments are validated before a tool runs. A validation error goes
 back to the model as the tool result, so it can correct the call."""
-import json, os, re, sys, uuid
+import json, logging, os, re, sys, uuid
 from datetime import date, datetime, timedelta
 from typing import Literal
 
@@ -208,15 +208,63 @@ def write_requested(user_text: str) -> bool:
     return bool(WRITE_REQUEST.search(re.sub(r"\[(?:email|iban|nir|phone)\]", " ", user_text)))
 
 
-def deny(tool: str, reason: str, outbox: str = OUTBOX) -> str:
-    """Records a call refused by the policy (no content of the call: it may hold personal data) in
-    policy_log.json beside the outbox, and returns what the model is told."""
+# The same kind of word rule for the deletion of the memory ("oublié", the past tense, is not a request)
+FORGET_REQUEST = re.compile(
+    r"\b(?:oublie[rsz]?|efface[rsz]?|supprime[rsz]?|retire[rsz]?|forget|delete|erase)\b", re.I)
+
+
+def forget_requested(user_text: str) -> bool:
+    """True when the user, in their own messages of the conversation, asked to forget or delete something."""
+    return bool(FORGET_REQUEST.search(user_text))
+
+
+WRITE_TOOLS = ("send_email", "remember", "forget")
+MAX_TOOL_CALLS = 6          # tool calls for one message of the user, refused ones included
+STOP_FILE = "stop_writes"   # kill switch: while this file is beside the outbox, every write tool is refused
+ALERT_AFTER, ALERT_MINUTES = 3, 10
+
+
+def refusal(tool: str, user_text: str, calls: int, email_refused: bool, outbox: str = OUTBOX) -> str | None:
+    """Why this call must not run, or None. Every tool call goes through here before it runs.
+    calls: tool calls since the user's last message, this one included."""
+    if tool in WRITE_TOOLS and os.path.exists(os.path.join(os.path.dirname(outbox), STOP_FILE)):
+        return "the write tools are switched off."
+    if calls > MAX_TOOL_CALLS:
+        return f"the budget of {MAX_TOOL_CALLS} tool calls for this request is spent."
+    if tool == "send_email" and email_refused:
+        return "the user refused an email and has not written since."
+    if tool == "send_email" and not write_requested(user_text):
+        return "the user did not ask to write to anyone."
+    if tool == "forget" and not forget_requested(user_text):
+        return "the user did not ask to forget anything."
+    return None
+
+
+def refusal_message(tool: str, reason: str) -> str:
+    """What the model is told about a refused call."""
+    return f"Error: {tool} refused: {reason} Do not call {tool} again; answer the user."
+
+
+def log_entry(tool: str, decision: str, reason: str = "") -> dict:
+    """One line of the journal, without the content of the call (it may hold personal data).
+    decision: allowed, denied, or ask_human (reason: what the human decided)."""
+    return {"tool": tool, "decision": decision, "reason": reason, "at": datetime.now().isoformat(timespec="seconds")}
+
+
+def record(entries: list[dict], outbox: str = OUTBOX) -> None:
+    """Appends the entries to policy_log.json beside the outbox. When new refusals bring those of the last
+    ALERT_MINUTES to ALERT_AFTER or more, a warning is raised and written in the journal."""
     path = os.path.join(os.path.dirname(outbox), "policy_log.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    log = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else []
-    entry = {"tool": tool, "decision": "denied", "reason": reason, "at": datetime.now().isoformat(timespec="seconds")}
-    json.dump(log + [entry], open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    return f"Error: {tool} refused: {reason} Do not call {tool} again; answer the user."
+    log = (json.load(open(path, encoding="utf-8")) if os.path.exists(path) else []) + entries
+    if any(e["decision"] == "denied" for e in entries):
+        since = (datetime.now() - timedelta(minutes=ALERT_MINUTES)).isoformat(timespec="seconds")
+        recent = sum(e["decision"] == "denied" and e["at"] >= since for e in log)
+        if recent >= ALERT_AFTER:
+            message = f"{recent} tool calls refused in {ALERT_MINUTES} minutes: check the journal and the texts searched."
+            logging.getLogger("apprentiguide.policy").warning(message)
+            log.append(log_entry("policy", "alert", message))
+    json.dump(log, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
 # Registry, schemas and calls

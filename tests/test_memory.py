@@ -75,3 +75,11 @@ def test_the_host_puts_the_saved_facts_in_the_prompt(tmp_path, monkeypatch):
     text = memory.context("ines", TODAY)
     assert "age = 22" in text and "own words" in text
     assert memory.context("ines", date(2027, 9, 1)) == ""          # expired facts are not loaded
+
+
+def test_not_international_needs_the_users_own_words():
+    assert not memory.said_by_user("international_student", False, "Combien de jours de congés ?")
+    assert not memory.said_by_user("international_student", True, "Je ne suis pas étudiant étranger.")
+    assert memory.said_by_user("international_student", False, "Je ne suis pas un étudiant international.")
+    assert memory.said_by_user("international_student", False, "I am not an international student")
+    assert memory.said_by_user("international_student", True, "Je suis étudiante étrangère.")

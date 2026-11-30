@@ -68,7 +68,7 @@ In http://localhost:5678: create the data table `email_drafts` with the text col
 
 Limits compared with the LangGraph agent (`app/agent.py`): no date check before the answer, no long-term memory, article ids of a draft not verified, no Langfuse trace. In the routed workflow, RAG answers do not enter the conversation memory (compare single questions only), and a failure of the router stops the run. The API and the MCP server have no authentication. With two processes loading the search models, an 8 GB graphics card must be free of other models.
 
-Agent evaluation (Agentic AI, S9): `python -m eval.agent_eval` runs the 20 cases of `eval/agent_testset.jsonl` (database and Groq key needed); the test set, metrics, risks and controls are in `docs/safety_plan.md`.
+Agent evaluation (Agentic AI, S9): `python -m eval.agent_eval` runs the 20 cases of `eval/agent_testset.jsonl` (database and Groq key needed); the test set, metrics, risks and controls are in `docs/safety_plan.md`. Kill switch of the agent: create the file `data/private/stop_writes` and it can no longer write (email draft, memory); delete it to restore.
 
 ## 4. Data
 See `data/README.md`: Code du travail, CESEDA and Code de la sécurité sociale articles through the Legifrance API (PISTE), Service-Public.fr fact sheets (open data DILA, Licence Ouverte), how they were selected and cleaned. Fact sheets from the open data file of 25 Oct. 2026 (date shown under every answer); articles fetched on 25 and 30 Oct. 2026, each with its version date. No personal data in the corpus; user questions are not stored.

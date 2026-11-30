@@ -7,7 +7,11 @@
 - tools: runs the calls with tools.call / memory.call, so the pydantic validation and its helpful errors are
   unchanged. send_email pauses the graph with interrupt(): the draft waits for the user's decision, stored in the
   checkpointer, and is written to the outbox only if the user approves (tools.approve). The model cannot approve.
-  Before that, a policy in code refuses send_email when the user did not ask to write (tools.write_requested, S9).
+  Before that, a policy in code refuses send_email when the user did not ask to write, and forget when they did not
+  ask to forget (tools.write_requested, tools.forget_requested, S9). Once the user has refused an email, every
+  send_email is refused until their next message (ask resets it; the message of the check in code does not).
+  Every call goes through tools.refusal (those rules, a budget of tool calls, a kill switch for the write tools)
+  and is written in a journal, with an alert after repeated refusals.
 - check: the checks in code of S2 (a delay stated without deadline, a date neither the user nor a tool gave) send
   the answer back once (S4, rule 2).
 - The facts saved about the user are written into the system prompt by code at the start of a thread (S4, rule 5).
@@ -48,6 +52,8 @@ class State(TypedDict):
     known_ids: list[str]           # ids returned by search_texts in this thread: the only ones that may be cited
     steps: int                     # model calls for the current request
     checked: bool                  # the check in code already sent the answer back once
+    refused: bool                  # the user refused an email since their last message
+    tool_calls: int                # tool calls since the user's last message
 
 
 def calendar(today: date) -> str:
@@ -95,27 +101,37 @@ def build(llm=None, search: Callable[[str], str] | None = None, checkpointer=Non
         c = config["configurable"]
         known, out = set(state.get("known_ids") or []), []
         said = user_text(state["messages"])
+        refused, used = state.get("refused", False), state.get("tool_calls", 0)
+        outbox, journal = c.get("outbox", tools.OUTBOX), []
         for call in state["messages"][-1].tool_calls:
             name, args = call["name"], json.dumps(call["args"], ensure_ascii=False)
-            if name == "search_texts":
+            used += 1
+            reason = tools.refusal(name, said, used, refused, outbox)
+            verdict = "denied" if reason else "allowed"
+            if reason:
+                result = tools.refusal_message(name, reason)
+            elif name == "search_texts":
                 result = search(call["args"].get("query", "")) if search else tools.call(name, args, today=c["today"])
                 known |= set(re.findall(r'"id":\s*"([^"]+)"', result))
             elif name in memory.TOOLS:
                 result = memory.call(name, args, user=c["user"], user_text=said, today=c["today"])
-            elif name == "send_email" and not tools.write_requested(said):
-                result = tools.deny(name, "the user did not ask to write to anyone.", c.get("outbox", tools.OUTBOX))
             else:
                 result = tools.call(name, args, known_ids=known, today=c["today"])
                 if name == "send_email" and '"pending_approval"' in result:
                     draft = json.loads(result)
                     decision = interrupt({"action": "send_email", "draft_id": draft["draft_id"],
                                           **tools.PENDING[draft["draft_id"]]})       # the graph waits here
-                    record = tools.approve(draft["draft_id"], approved=bool(decision), outbox=c.get("outbox", tools.OUTBOX))
+                    record = tools.approve(draft["draft_id"], approved=bool(decision), outbox=outbox)
+                    refused = not decision
+                    verdict, reason = "ask_human", record["decision"]
                     result = json.dumps({"status": record["decision"],
                                          "message": "Sent to the outbox after the user's approval." if decision else
                                          "The user refused this email: it was not sent. Do not send it."})
+            journal.append(tools.log_entry(name, verdict, reason or ""))
             out.append(ToolMessage(content=result, tool_call_id=call["id"], name=name))
-        return {"messages": out, "known_ids": sorted(known)}
+        # Written once, at the end: after an approval LangGraph runs this node again from its start.
+        tools.record(journal, outbox)
+        return {"messages": out, "known_ids": sorted(known), "refused": refused, "tool_calls": used}
 
     def check(state: State, config) -> dict:
         """Answer checked in code; sent back once with the problem (S2 checks)."""
@@ -171,7 +187,8 @@ def ask(graph, question: str, thread: str, user: str, today: date | None = None,
     if check.blocked:
         return {"paused": False, "answer": check.message, "messages": [], "blocked": check.blocked}
     cfg = config(thread, user, today, outbox, tags)
-    out = graph.invoke({"messages": [("user", check.question)], "steps": 0, "checked": False}, cfg)
+    out = graph.invoke({"messages": [("user", check.question)], "steps": 0, "checked": False, "refused": False,
+                        "tool_calls": 0}, cfg)
     return result(out)
 
 
