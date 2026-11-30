@@ -107,7 +107,7 @@ def test_api_openai_compatible_with_tasks_history_and_streaming(monkeypatch):
             "consulted": [], "invented": []}}
     monkeypatch.setattr(pipeline, "standalone", fake_standalone)
     monkeypatch.setattr(pipeline, "answer", fake_answer)
-    client = TestClient(api.app)
+    client = TestClient(api.app, base_url="http://127.0.0.1")
     assert client.get("/v1/models").json()["data"][0]["id"] == "apprentiguide"
     # an interface task never reaches the pipeline
     r = client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "### Task: Generate a title"}]})
@@ -134,7 +134,7 @@ def _stream_client(monkeypatch, pieces, abstain=False):
         abstain=abstain, sources=[src], missing_ids=[], question_fr=q, best_score=0.9))
     monkeypatch.setattr(pipeline, "generate_stream", lambda *a, **k: iter(pieces))
     body = {"stream": True, "messages": [{"role": "user", "content": "Congés pour examens ?"}]}
-    raw = TestClient(api.app).post("/v1/chat/completions", json=body).text
+    raw = TestClient(api.app, base_url="http://127.0.0.1").post("/v1/chat/completions", json=body).text
     chunks = [json.loads(l[6:]) for l in raw.splitlines() if l.startswith("data: {")]
     text = "".join(c["choices"][0]["delta"].get("content", "") for c in chunks if c["choices"])
     reasoning = "".join(c["choices"][0]["delta"].get("reasoning_content", "") for c in chunks if c["choices"])
@@ -271,7 +271,7 @@ def test_previous_answers_lose_their_licence_line_before_going_back_to_the_model
     msgs = [{"role": "user", "content": "Combien ?"},
             {"role": "assistant", "content": "55 % du Smic [1].\n\n---\n*Textes : Légifrance ... RH.*"},
             {"role": "user", "content": "Pourquoi ?"}]
-    TestClient(api.app).post("/v1/chat/completions", json={"messages": msgs})
+    TestClient(api.app, base_url="http://127.0.0.1").post("/v1/chat/completions", json={"messages": msgs})
     assert seen["history"][1]["content"] == "55 % du Smic [1]."
 
 
@@ -322,7 +322,7 @@ def test_transcription_endpoint_uses_our_voice_module(monkeypatch):
     import api
     fake = types.SimpleNamespace(transcribe=lambda audio, language=None: {"text": f"{len(audio)} octets {language}", "language": "fr"})
     monkeypatch.setitem(sys.modules, "voice", fake)
-    r = TestClient(api.app).post("/v1/audio/transcriptions", files={"file": ("q.webm", b"abc", "audio/webm")},
+    r = TestClient(api.app, base_url="http://127.0.0.1").post("/v1/audio/transcriptions", files={"file": ("q.webm", b"abc", "audio/webm")},
                                  data={"model": "whisper", "language": "FR"})
     assert r.json() == {"text": "3 octets fr", "language": "fr"}
 

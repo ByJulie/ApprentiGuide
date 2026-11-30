@@ -34,7 +34,7 @@ python -m rag.index             # vectors (bge-m3, local, about 5 min the first 
 ```
 Chat interface (Open WebUI 0.12.5, conversation history and voice input built in; settings in the command, so it starts the same everywhere), in two terminals:
 ```bash
-uvicorn api:app --app-dir app --host 0.0.0.0 --port 8001     # OpenAI-compatible API in front of the pipeline
+uvicorn api:app --app-dir app --host 127.0.0.1 --port 8001   # OpenAI-compatible API in front of the pipeline
 docker run -d --name apprentiguide-webui --restart unless-stopped -p 127.0.0.1:3080:8080 --add-host=host.docker.internal:host-gateway \
   -e OPENAI_API_BASE_URL=http://host.docker.internal:8001/v1 -e OPENAI_API_KEY=local \
   -e ENABLE_OLLAMA_API=False -e WEBUI_AUTH=False -e WEBUI_NAME=ApprentiGuide \
@@ -57,6 +57,16 @@ python eval/eval.py --baseline              # same model without documents
 python eval/eval.py --model ollama:qwen3:8b # local answer model (ollama pull qwen3:8b)
 ```
 `RAG_DEVICE=cpu` runs the embedding model and the reranker on the CPU (useful when a local LLM uses the Mac GPU).
+
+n8n workflows (Agentic AI, S7), everything on this computer only. `n8n/apprentiguide_agent.json` is the agent with our MCP server and a human approval before the email draft is saved; `n8n/apprentiguide_routed.json` is a trial, not yet validated: it adds a router (gpt-oss-20b) that sends simple questions to the RAG API and everything else to the agent.
+```bash
+uvicorn api:app --app-dir app --host 127.0.0.1 --port 8001      # guardrail, output filter and RAG answers
+MCP_PORT=8765 python server.py                                  # the two read tools
+N8N_LISTEN_ADDRESS=127.0.0.1 N8N_DIAGNOSTICS_ENABLED=false npx n8n@2.49.4
+```
+In http://localhost:5678: create the data table `email_drafts` with the text columns `recipient`, `subject`, `body`, `cited_ids`; import a workflow file; select your Groq credential in each Groq node; use the chat of the editor and keep the workflow unpublished. Use fictional data only: execution data is not saved, but a run that waits for an approval is kept by n8n, with the raw message, until it ends (stop it or answer it). Nothing is ever sent: an approved draft is a row of the table.
+
+Limits compared with the LangGraph agent (`app/agent.py`): no date check before the answer, no long-term memory, article ids of a draft not verified, no Langfuse trace. In the routed workflow, RAG answers do not enter the conversation memory (compare single questions only), and a failure of the router stops the run. The API and the MCP server have no authentication. With two processes loading the search models, an 8 GB graphics card must be free of other models.
 
 ## 4. Data
 See `data/README.md`: Code du travail, CESEDA and Code de la sécurité sociale articles through the Legifrance API (PISTE), Service-Public.fr fact sheets (open data DILA, Licence Ouverte), how they were selected and cleaned. Fact sheets from the open data file of 25 Oct. 2026 (date shown under every answer); articles fetched on 25 and 30 Oct. 2026, each with its version date. No personal data in the corpus; user questions are not stored.

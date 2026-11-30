@@ -1,7 +1,7 @@
 """OpenAI-compatible API in front of the pipeline, so any chat interface (Open WebUI) can use ApprentiGuide.
 
 Run from the repository root:
-    uvicorn api:app --app-dir app --host 0.0.0.0 --port 8001
+    uvicorn api:app --app-dir app --host 127.0.0.1 --port 8001
 then add http://localhost:8001/v1 (or http://host.docker.internal:8001/v1 from Docker) as an OpenAI
 connection in Open WebUI: the model "apprentiguide" appears in the list.
 
@@ -14,7 +14,9 @@ import time
 import uuid
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 import guardrail
 import pipeline
@@ -22,6 +24,9 @@ from pipeline import display_heading, display_name, source_link
 
 MODEL_ID = "apprentiguide"
 app = FastAPI(title="ApprentiGuide")
+# Only requests addressed to this computer (host.docker.internal: Open WebUI in Docker). A web page that points its
+# own domain at 127.0.0.1 (DNS rebinding) sends that domain as Host and is refused.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "host.docker.internal"])
 
 
 def text_of(content) -> str:
@@ -116,6 +121,13 @@ def no_model_links(text: str, final: bool = False) -> str:
     return HTML_TAG.sub("", text)
 
 
+def inert(text: str) -> str:
+    """Model text in which no image, link, reference definition or tag can still be written: the patterns of
+    no_model_links miss reference-style and nested syntax. For complete texts only, before our own links are added."""
+    text = re.sub(r"!+\[", "[", text).replace("](", "] (").replace("]:", "] :")
+    return re.sub(r"<(?=[A-Za-z/!?])", "‹", text)
+
+
 def bold_ask(text: str) -> str:
     return ASK_LINE.sub(lambda m: "**To ask:** " if m.group(1) == "To ask" else "**À demander :** ", text)
 
@@ -188,7 +200,8 @@ def render(out: dict) -> str:
     """Plain Markdown answer for clients that do not stream: the answer, then its sources from the
     database. The model's own "Sources:" line is dropped: the block built from the database replaces it."""
     lang = out.get("lang", "fr")
-    parts = [bold_ask(no_dashes(no_model_links(MODEL_SOURCES_LINE.sub("", out["answer"]).rstrip(), final=True)))]
+    text = inert(no_model_links(MODEL_SOURCES_LINE.sub("", out["answer"]).rstrip(), final=True))
+    parts = [bold_ask(no_dashes(text))]
     refs = out.get("citations", {})
     if refs.get("cited"):
         parts.append(versions_line(refs["cited"], links=True, lang=lang))  # no source cards outside a chat interface
@@ -358,6 +371,25 @@ def answer_events(question: str, history: list[dict]):
         yield {"content": UNVERIFIED.get(lang, UNVERIFIED["fr"]).format(ids=", ".join(refs["invented"]))}
     yield {"content": versions_line(refs["cited"], links=True, lang=lang) + footer(lang, refs["cited"])}
     yield status(say("done", lang).format(n=len(refs["cited"])), done=True)
+
+
+class Text(BaseModel):
+    text: str = Field(max_length=20000)
+
+
+@app.post("/guardrail")
+def input_guardrail(body: Text):
+    """The input guardrail for the n8n workflows, so they apply the same rules as the product. A blocked
+    question is not returned: only the fixed message to show."""
+    check = guardrail.check(body.text)
+    return {"blocked": check.blocked is not None, "question": "" if check.blocked else check.question,
+            "message": check.message or ""}
+
+
+@app.post("/filter")
+def output_filter(body: Text):
+    """A model answer without images, links or HTML tags, before a chat interface shows it."""
+    return {"text": inert(no_model_links(body.text, final=True))}
 
 
 @app.post("/v1/audio/transcriptions")

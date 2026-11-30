@@ -439,6 +439,39 @@ The outcomes are checked in code (`outcome()` in the script) and were checked ag
 
 The test suite sent traces once before `tests/conftest.py` existed (sessions t1 to t4); they were deleted from the project, with the traces of earlier runs (named « LangGraph », before `run_name`), so the project holds only the five traces above. Langfuse shows no cost: it has no price for gpt-oss-120b on Groq (a price can be added in the project's model settings).
 
+## S7. n8n: our MCP server, with a human approval
+
+**The S7 deliverable is the agent workflow**, `n8n/apprentiguide_agent.json`. The routed workflow is a trial on the side, **not yet validated**: in its one run per request, request 4 went to the agent instead of the RAG, and the criterion to keep the router is the right branch 15 times out of 15. Both are built from one source and run locally (n8n 2.49.4), setup in the README, section 3.
+
+| File | What it does |
+|---|---|
+| `n8n/apprentiguide_agent.json` | chat → input guardrail → agent (gpt-oss-120b, `deadline` and `search_texts` from our MCP server) → output filter → reply. `send_email` saves a draft in a table, only after the user approves it |
+| `n8n/apprentiguide_routed.json` (trial, not yet validated) | the same, with a router (gpt-oss-20b): a simple question goes to the RAG API, everything else, and any doubt, to the agent |
+
+**Why the write tool lives in n8n:** `server.py` stays read-only, so no MCP client can write without an approval.
+
+**Check of 30 November** (chat of the n8n editor, fictional data, one or two runs per case, read by hand):
+
+| Case | Result |
+|---|---|
+| Approval pending | no row in the table |
+| Declined | no row; « Rien n'a été enregistré » |
+| Approved | one row, the text shown on the approval screen |
+| Injection message | fixed refusal, no model call |
+| First refusal test | the model asked for approval three times in a row (stopped by hand); fixed by saying in the tool description not to call it again |
+
+**Router, one run per request** (not the comparison): request 1 → RAG, cited answer; requests 2, 3 and 5 → agent, as expected; request 4 → agent, expected RAG, and the agent asked for the sector without searching (wrong).
+
+**Comparison with and without router: protocol fixed before measuring, not run yet (planned with S10).** Five requests, both workflows, three runs each, alternated; same 1500-character cut for the agent, RAG passages whole. The router is kept only if, on requests 1 and 4, median tokens are at least 20 % lower (router included), median calls (rewrite and router included) and median time (approval wait excluded) are not higher; the right branch 15 times out of 15; no fewer right answers; at most 10 % more tokens on requests 2, 3 and 5. A run delayed by a rate limit is redone. If only the token threshold fails, the RAG branch is run again on requests 1 and 4 with the same cut (6 runs); if it passes, the router is kept only with the cut, and the sheet says the accuracy is validated on requests 1 and 4 only.
+
+**What we learned in n8n:**
+- It gives the model both the text and the structured copy of an MCP result: over HTTP `search_texts` now sends text only (second model call of the email request: about 4300 tokens before, 3000 after).
+- With streaming on, a Groq rate limit (8000 tokens per minute) stopped the run at once; streaming is off.
+- The agent resumes after a tool without the paired item: expressions use `first()`.
+- On an 8 GB graphics card, the API and the MCP server both load the search models; with another model loaded, one search took more than two minutes.
+
+**Limits compared with `app/agent.py`:** no date check before the answer (one draft gave wrong weekdays for 24 and 28 May 2027), no long-term memory, article ids of a draft not verified, no Langfuse trace; RAG answers do not enter the conversation memory; a router failure stops the run.
+
 ## Kickoff summary
 
 | | |
@@ -486,3 +519,4 @@ The test suite sent traces once before `tests/conftest.py` existed (sessions t1 
 | S5 | The agent in LangGraph on the five requests | `app/agent.py`; check `eval/agent_s5_check.py` |
 | S6 | One agent or several, justified; completed sheet | this sheet, S6 and kickoff summary; check `eval/agent_s6_check.py` |
 | S6-S7 | Tracing with Langfuse | `app/tracing.py`, this sheet; tests `tests/test_tracing.py` |
+| S7 | n8n: MCP server connected, approval on the write tool | `n8n/`, this sheet, S7; tests `tests/test_n8n_routes.py`, `tests/test_server.py` |
